@@ -46,29 +46,19 @@
     ];
 
     const KP_PLAYERS_83 = [
-        "Magiczny Ebolka",
-        "Buzz King",
-        "Ezekiel Szósty",
-        "Balaś Jr",
         "Dark Shadow",
         "Pimpek Masywne Majty",
         "Secret Shadow",
-        "Vinicius Junior",
         "Pyzula",
         "Dilimek",
         "Korsarz Sirex",
-        "Arerodynamiczny",
-        "Króliczek Domicky",
-        "What Went Wrong",
         "Kulawy Sebek",
         "Skubik I",
-        "Szybszy Wojownik",
         "Avaniel",
         "Barol Za Burtą",
         "Kimik Niszczyciel",
         "Dosz",
-        "Prosztil Na Kica",
-        "Mroczny Shyyko"
+        "Prosztil Na Kica"
     ];
 
     const MROZY_PLAYERS = [
