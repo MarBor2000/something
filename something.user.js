@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Kumple Tracker
 // @namespace    http://tampermonkey.net/
-// @version      1.1.3
+// @version      1.2
 // @description  Szczurzenie
 // @author       Marssia
 // @match        *.margonem.pl/*
@@ -46,19 +46,11 @@
     ];
 
     const KP_PLAYERS_83 = [
-        "Dark Shadow",
-        "Pimpek Masywne Majty",
-        "Secret Shadow",
-        "Pyzula",
-        "Dilimek",
-        "Korsarz Sirex",
-        "Kulawy Sebek",
-        "Skubik I",
-        "Avaniel",
-        "Barol Za Burtą",
         "Kimik Niszczyciel",
-        "Dosz",
-        "Prosztil Na Kica"
+        "King Of Cheese",
+        "Mr Actamis",
+        "Matthieu Pireux",
+        "Astarte"
     ];
 
     const MROZY_PLAYERS = [
@@ -79,16 +71,60 @@
 
 
 
+    const TITAN_PLAYERS_300 = [
+    "Nerys",
+    "Yvienai",
+    "Kotochlebek",
+    "Skittle",
+    "Erycek",
+    "Namzar",
+    "Fraus",
+    "Viziana",
+    "Avest",
+    "Litovel Visnovy Lezak",
+    "Glen",
+    "Captain Africa",
+    "Zaharito Bandito",
+    "Ennui",
+    "Katasiek",
+    "Vily",
+    "Dziordzinka",
+    "Noway William",
+    "Zlajkuś",
+    "Gottwald",
+    "Kosior White Widow",
+    "Lemonuś",
+    "Kamilek",
+    "Dbangzior",
+    "Podręczny Stryczek",
+    "Pirat Piotr",
+    "Lodowy Gottwald",
+    "Mały Kubuś",
+    "Cold Reaction"
+    ];
+
+
+
     const DISCORD_WEBHOOK_271 = "https://discord.com/api/webhooks/1548792504508481596/YDA_eATLw0a6sYzRA49wYIl0PbRAyk2hues1lFDFAb4oZ0FSQmIUgrslh2TTQOulfLbF";
 
-    const DISCORD_WEBHOOK_83 =
-        "https://discord.com/api/webhooks/1548792293945778197/I-rxi2NzFJnJDw0my-f1KelFHBzfjsr3EHo1xSB7_aeAO_xyvTqsIs5JdBCr6B0hmGDP";
+    const DISCORD_WEBHOOK_83 = "https://discord.com/api/webhooks/1548792293945778197/I-rxi2NzFJnJDw0my-f1KelFHBzfjsr3EHo1xSB7_aeAO_xyvTqsIs5JdBCr6B0hmGDP";
+
+    const DISCORD_WEBHOOK_300 = "https://discord.com/api/webhooks/1579264408008527953/VdTBAVIxc7COaJTcps8uVNn2fuaAtiMHWklpto5pvCh-Df1zGqKpbUM_zXjP9HS9QnxN";
+
 
     const REFRESH_INTERVAL = 2000;
 
-    const TARGET_LEVELS = [271, 83, "Mrozy"];
+    const TARGET_LEVELS = [271, 83, "Mrozy", 300];
 
     const NOTIFICATION_THRESHOLD = 3;
+
+   const DISCORD_COOLDOWN = 10 * 1000;
+
+    let lastDiscordSentAt = {
+        271: 0,
+        83: 0,
+        300: 0
+    };
 
 
     const RESPAWN_TRIGGER_COUNT = 10;
@@ -125,34 +161,43 @@
         83: {
             players: KP_PLAYERS_83,
             webhook: DISCORD_WEBHOOK_83
+        },
+        300: {
+            players: TITAN_PLAYERS_300,
+            webhook: DISCORD_WEBHOOK_300
         }
     };
 
     let lastSentCounts = {
         271: 0,
-        83: 0
+        83: 0,
+        300: 0
     };
 
     let playerCounts = {
         271: 0,
         83: 0,
+        300: 0,
         "Mrozy": 0
     };
 
     let detectedPlayers = {
         271: [],
         83: [],
-        "Mrozy": 0
+        300: [],
+        "Mrozy": []
     };
 
+    const savedSelectedLevel = localStorage.getItem(
+        "margonem-kumple-tracker-selected-level"
+    );
+
     let selectedLevel =
-        Number(
-            localStorage.getItem(
-                "margonem-kumple-tracker-selected-level"
-            )
-        ) === 83
-            ? 83
-            : 271;
+        savedSelectedLevel === "300"
+    ? 300
+    : Number(savedSelectedLevel) === 83
+    ? 83
+    : 271;
 
     let isDragging = false;
 
@@ -186,6 +231,83 @@
         271: "margonem-kumple-tracker-respawn-271",
         83: "margonem-kumple-tracker-respawn-83"
     };
+
+    const TITAN_RESPAWN_CONFIG = {
+        minTime: (14 * 60 + 15) * 60 * 1000,
+        maxTime: (24 * 60 + 10) * 60 * 1000
+    };
+
+    const TITAN_TIMER_KEYS = {
+        Barbatos: "margonem-kumple-tracker-titan-barbatos",
+        Tanroth: "margonem-kumple-tracker-titan-tanroth"
+    };
+
+    const TITAN_AUTO_START_THRESHOLD = 10;
+    const TITAN_SECOND_TIMER_DELAY = 15 * 60 * 1000;
+
+    const TITAN_SECOND_TIMER_DUE_KEY =
+          "margonem-kumple-tracker-titan-tanroth-due";
+
+    let titanSecondTimerDueAt =
+    parseInt(localStorage.getItem(TITAN_SECOND_TIMER_DUE_KEY),10) || null;
+
+    let titanStartTimes = {
+        Barbatos: parseInt(localStorage.getItem(TITAN_TIMER_KEYS.Barbatos), 10) || null,
+        Tanroth: parseInt(localStorage.getItem(TITAN_TIMER_KEYS.Tanroth), 10) || null
+    };
+
+    function autoStartTitanTimers() {
+    const detectedCount = detectedPlayers[300]?.length || 0;
+
+    // Wymagane minimum 10 graczy.
+    if (detectedCount < TITAN_AUTO_START_THRESHOLD) {
+        return;
+    }
+
+    // Uruchom Barbatos, jeśli jeszcze nie działa.
+    if (!titanStartTimes.Barbatos) {
+        titanStartTimes.Barbatos = Date.now();
+
+        localStorage.setItem(
+            TITAN_TIMER_KEYS.Barbatos,
+            String(titanStartTimes.Barbatos)
+        );
+    }
+
+    // Zaplanuj Tanroth 15 minut po wykryciu minimum 10 graczy.
+    if (
+        !titanStartTimes.Tanroth &&
+        !titanSecondTimerDueAt
+    ) {
+        titanSecondTimerDueAt =
+            Date.now() + TITAN_SECOND_TIMER_DELAY;
+
+        localStorage.setItem(
+            TITAN_SECOND_TIMER_DUE_KEY,
+            String(titanSecondTimerDueAt)
+        );
+    }
+
+    // Uruchom Tanroth po upływie 15 minut.
+    if (
+        !titanStartTimes.Tanroth &&
+        titanSecondTimerDueAt &&
+        Date.now() >= titanSecondTimerDueAt
+    ) {
+        titanStartTimes.Tanroth = Date.now();
+
+        localStorage.setItem(
+            TITAN_TIMER_KEYS.Tanroth,
+            String(titanStartTimes.Tanroth)
+        );
+
+        localStorage.removeItem(
+            TITAN_SECOND_TIMER_DUE_KEY
+        );
+
+        titanSecondTimerDueAt = null;
+    }
+}
 
     let respawnStartTimes = {
         271:
@@ -233,18 +355,16 @@
         level,
         players
     ) {
-        if (
-            !webhookUrl ||
-            webhookUrl === "YOUR_DISCORD_WEBHOOK_HERE" ||
-            webhookUrl === "TUTAJ_WKLEJ_WEBHOOK_83" ||
-            webhookUrl === "__WEBHOOK_271__"
-        ) {
-            console.warn(
-                `[Kumple Tracker] Brak webhooka Discord dla ${level}.`
-            );
+            if (
+                !webhookUrl ||
+                webhookUrl === "YOUR_DISCORD_WEBHOOK_HERE"
+            ) {
+                console.warn(
+                    `[Kumple Tracker] Brak webhooka Discord dla ${level}.`
+                );
 
-            return;
-        }
+                return;
+            }
 
         if (
             players.length <
@@ -482,7 +602,7 @@
             return;
         }
 
-        if (isMinimized || selectedLevel === "Mrozy") {
+       if (isMinimized || selectedLevel === "Mrozy" || selectedLevel === 300) {
             respawnBox.style.display = "none";
             respawnBox.innerHTML = "";
             return;
@@ -490,7 +610,7 @@
 
         respawnBox.style.display = "block";
 
-        if (selectedLevel === "Mrozy") {
+        if (selectedLevel === "Mrozy" || selectedLevel === 300) {
             respawnBox.style.display = "none";
             respawnBox.innerHTML = "";
             return;
@@ -924,7 +1044,7 @@
         }
 
         tracker.style.width =
-            "100px";
+            "230px";
 
         tracker.style.background =
             "#1a1a1a";
@@ -974,10 +1094,259 @@
 
     function renderContent() {
 
+        function startTitanTimer(name) {
+            if (titanStartTimes[name]) return;
+
+            titanStartTimes[name] = Date.now();
+
+            localStorage.setItem(
+                TITAN_TIMER_KEYS[name],
+                String(titanStartTimes[name])
+            );
+
+            renderTitanTimers();
+        }
+
+        function resetTitanTimer(name) {
+            titanStartTimes[name] = null;
+
+            localStorage.removeItem(
+                TITAN_TIMER_KEYS[name]
+            );
+
+            renderTitanTimers();
+        }
+
+        function renderTitanTimers() {
+            if (selectedLevel !== 300 || isMinimized) return;
+
+            const content = document.getElementById("tracker-content");
+
+            if (!content) return;
+
+            const names = ["Barbatos", "Tanroth"];
+
+            let html =
+                `<div style="
+                 color:#aaa;
+                 font-size:12px;
+                 margin-bottom:8px;
+                 font-weight:bold;
+                 ">
+                Tracker 300 — timery tytanów
+                </div>
+           `;
+
+            names.forEach(function(name) {
+                const start = titanStartTimes[name];
+
+                const minAt = start
+                ? start + TITAN_RESPAWN_CONFIG.minTime
+                : null;
+
+                const maxAt = start
+                ? start + TITAN_RESPAWN_CONFIG.maxTime
+                : null;
+
+                const now = Date.now();
+
+                let status = "Timer nieuruchomiony";
+                let statusColor = "#888";
+                let countdown = "";
+
+                if (start && now < minAt) {
+                    status = "Jeszcze za wcześnie";
+                    statusColor = "#aaa";
+
+                    countdown =
+                        `Do minimalnego respa: ${formatDuration(minAt - now)}`;
+
+                } else if (start && now <= maxAt) {
+                    status = "RESP MOŻLIWY";
+                    statusColor = "#ff6b61";
+
+                    countdown =
+                        `Do końca okna: ${formatDuration(maxAt - now)}`;
+
+                } else if (start) {
+                    status = "Okno respa minęło";
+                    statusColor = "#888";
+                }
+
+                html +=
+                    `<div style="
+                background:#202020;
+                border:1px solid #353535;
+                border-radius:5px;
+                padding:8px;
+                margin:6px 0;
+            ">
+                <div style="
+                    display:flex;
+                    justify-content:space-between;
+                    align-items:center;
+                    margin-bottom:5px;
+                ">
+                    <b style="color:#ddd;font-size:12px;">
+                        ${name}
+                    </b>
+
+                    <span style="
+                        color:${statusColor};
+                        font-size:10px;
+                        font-weight:700;
+                    ">
+                        ${status}
+                    </span>
+                </div>
+
+                ${start ? `
+                    <div style="
+                        color:#888;
+                        font-size:10px;
+                        line-height:15px;
+                    ">
+                        Start: ${formatDate(start)}<br>
+                        Od: ${formatDate(minAt)}<br>
+                        Do: ${formatDate(maxAt)}
+                    </div>
+
+                    <div style="
+                        color:${statusColor};
+                        font-size:10px;
+                        margin-top:4px;
+                    ">
+                        ${countdown}
+                    </div>
+                ` : `
+                    <div style="
+                        color:#666;
+                        font-size:10px;
+                        margin:4px 0;
+                    ">
+                        Uruchom timer po zabiciu tytana.
+                    </div>
+                `}
+
+                <div style="display:flex;gap:5px;margin-top:7px;">
+
+                    ${!start ? `
+                        <button
+                            data-titan-start="${name}"
+                            style="
+                                background:#263b2b;
+                                color:#9be0a8;
+                                border:1px solid #426b4c;
+                                border-radius:4px;
+                                padding:4px 8px;
+                                font-size:10px;
+                                cursor:pointer;
+                            "
+                        >
+                            Start
+                        </button>
+                    ` : ""}
+
+                    <button
+                        data-titan-reset="${name}"
+                        style="
+                            background:#242424;
+                            color:#aaa;
+                            border:1px solid #444;
+                            border-radius:4px;
+                            padding:4px 8px;
+                            font-size:10px;
+                            cursor:pointer;
+                        "
+                    >
+                        Reset
+                    </button>
+
+                </div>
+            </div>
+        `;
+    });
+
+            html += `
+        <div style="
+            color:#666;
+            font-size:9px;
+            margin-top:6px;
+        ">
+            Czas respa: 14h 15min – 24h 10min.
+        </div>
+    `;
+            const players300 = detectedPlayers[300] || [];
+
+html += `
+    <div style="
+        border-top:1px solid #353535;
+        margin-top:9px;
+        padding-top:8px;
+    ">
+        <div style="
+            display:flex;
+            justify-content:space-between;
+            color:#aaa;
+            font-size:11px;
+            font-weight:bold;
+            margin-bottom:6px;
+        ">
+            <span>Lista graczy 300</span>
+            <span style="color:${players300.length >= NOTIFICATION_THRESHOLD ? "#ff6b61" : "#888"};">
+                ${players300.length}
+            </span>
+        </div>
+
+        ${players300.length === 0 ? `
+            <div style="color:#555;font-size:10px;padding:3px 0;">
+                Brak wykrytych graczy
+            </div>
+        ` : players300.map(function(player) {
+            return `
+                <div style="
+                    display:flex;
+                    justify-content:space-between;
+                    padding:3px 0;
+                    border-bottom:1px solid #242424;
+                    color:#ccc;
+                    font-size:10px;
+                ">
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:210px;">
+                        ${escapeHtml(player.n || player.name || player.nick || "")}
+                    </span>
+                    <span style="color:#666;margin-left:5px;">
+                        ${escapeHtml(player.lvl !== undefined ? String(player.lvl) : "")}
+                    </span>
+                </div>
+            `;
+        }).join("")}
+    </div>
+`;
+
+            content.innerHTML = html;
+
+            content.querySelectorAll("[data-titan-start]").forEach(function(button) {
+                button.addEventListener("click", function() {
+                    startTitanTimer(
+                        button.getAttribute("data-titan-start")
+                    );
+                });
+            });
+
+            content.querySelectorAll("[data-titan-reset]").forEach(function(button) {
+                button.addEventListener("click", function() {
+                    resetTitanTimer(
+                        button.getAttribute("data-titan-reset")
+                    );
+                });
+            });
+        }
+
         const respawn = document.getElementById("tracker-respawn");
 
         if (respawn) {
-            if (selectedLevel === "Mrozy") {
+            if (selectedLevel === "Mrozy" ||selectedLevel === 300) {
                 respawn.style.display = "none";
                 respawn.innerHTML = "";
             } else {
@@ -992,6 +1361,11 @@
             );
 
         if (!content) {
+            return;
+        }
+
+        if (selectedLevel === 300) {
+            renderTitanTimers();
             return;
         }
 
@@ -1200,51 +1574,33 @@
     }
 
     function updateNotification() {
-        [271, 83].forEach(
-            function (level) {
-                const count =
-                    playerCounts[
-                        level
-                    ] || 0;
+        [271, 83, 300].forEach(function (level) {
+            const count = playerCounts[level] || 0;
+            const players = detectedPlayers[level] || [];
+            const previous = lastSentCounts[level] || 0;
 
-                const players =
-                    detectedPlayers[
-                        level
-                    ] || [];
+            const webhook = LEVEL_CONFIG[level]?.webhook;
+            const now = Date.now();
 
-                const shouldNotify =
-                    count >=
-                    NOTIFICATION_THRESHOLD;
+            if (
+                count >= NOTIFICATION_THRESHOLD &&
+                previous < NOTIFICATION_THRESHOLD &&
+                now - lastDiscordSentAt[level] >= DISCORD_COOLDOWN
+            ) {
+                sendDiscordNotification(
+                    webhook,
+                    level,
+                    players
+                );
 
-                const previous =
-                    lastSentCounts[
-                        level
-                    ] || 0;
-
-
-                if (
-                    shouldNotify &&
-                    previous <
-                        NOTIFICATION_THRESHOLD
-                ) {
-                    sendDiscordNotification(
-                        LEVEL_CONFIG[
-                            level
-                        ].webhook,
-                        level,
-                        players
-                    );
-                }
-
-                lastSentCounts[
-                    level
-                ] = count;
+                lastDiscordSentAt[level] = now;
             }
-        );
+
+            lastSentCounts[level] = count;
+        });
 
         updateLevelButtons();
     }
-
 
     function updateRespawnTimers() {
         [271, 83].forEach(
@@ -1415,12 +1771,13 @@
             apiZeroPlayers = onlinePlayers.length === 0;
             updateLevelButtons();
 
-            [271, 83].forEach(function (level) {
+            [271, 83, 300].forEach(function (level) {
                 const players = findTrackedPlayers(onlinePlayers, level);
 
                 detectedPlayers[level] = players;
                 playerCounts[level] = players.length;
             });
+            autoStartTitanTimers();
 
 
             const mrozyPlayers = onlinePlayers.filter(player =>
@@ -2227,9 +2584,18 @@
 
         respawnRenderTimer =
             setInterval(
-                renderRespawn,
-                1000
-            );
+            function () {
+                renderRespawn();
+
+                if (
+                    selectedLevel === 300 &&
+                    !isMinimized
+                ) {
+                    renderContent();
+                }
+            },
+            1000
+        );
     }
 
 
