@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Kumple Tracker
 // @namespace    http://tampermonkey.net/
-// @version      1.1.2
+// @version      1.1.3
 // @description  Szczurzenie
 // @author       Marssia
 // @match        *.margonem.pl/*
@@ -175,6 +175,7 @@
 
     let refreshTimer = null;
     let respawnRenderTimer = null;
+    let apiZeroPlayers = false;
 
     let isMinimized =
         localStorage.getItem(
@@ -753,7 +754,46 @@
         return button;
     }
 
+
+    function createApiWarningIndicator() {
+            const indicator = document.createElement("span");
+
+            indicator.id = "api-zero-indicator";
+            indicator.textContent = "!";
+            indicator.title = "Awaria API Margonem – API zwróciło 0 graczy";
+
+            indicator.style.cssText =
+                `display: inline-flex;
+                 align-items: center;
+                 justify-content: center;
+                 width: 22px;
+                 height: 30px;
+                 box-sizing: border-box;
+                 border-radius: 5px;
+                 font-size: 19px;
+                 font-weight: 900;
+                 font-family: Arial, sans-serif;
+                 color: #ff3333;
+                 background: #3b1111;
+                 border: 1px solid #ff3333;
+                 visibility: visible;
+                 color: #cccccc;
+                 background: #222222;
+                 border: 1px solid #666666;
+                 flex-shrink: 0;
+            `;
+
+            return indicator;
+            }
+
     function updateLevelButtons() {
+
+        const apiWarning = document.getElementById("api-zero-indicator");
+
+        if (apiWarning) {
+            apiWarning.classList.toggle("active", apiZeroPlayers);
+        }
+
         TARGET_LEVELS.forEach(
             function (level) {
                 const buttons =
@@ -1372,6 +1412,9 @@
                 return;
             }
 
+            apiZeroPlayers = onlinePlayers.length === 0;
+            updateLevelButtons();
+
             [271, 83].forEach(function (level) {
                 const players = findTrackedPlayers(onlinePlayers, level);
 
@@ -1903,15 +1946,15 @@
         minimizedLevels.id =
             "minimized-levels";
 
-        minimizedLevels.style.cssText = `
-    display:flex;
-    flex-direction:row;
-    align-items:center;
-    justify-content:flex-start;
-    gap:4px;
-    padding:4px 6px;
-    background:#1a1a1a;
-`;
+        minimizedLevels.style.cssText =
+            `display:flex;
+             flex-direction:row;
+             align-items:center;
+             justify-content:flex-start;
+             gap:4px;
+             padding:4px 6px;
+             background:#1a1a1a;
+        `;
 
         TARGET_LEVELS.forEach(
             function (level) {
@@ -1921,6 +1964,10 @@
                     )
                 );
             }
+        );
+
+        minimizedLevels.appendChild(
+            createApiWarningIndicator()
         );
 
         const respawnBox =
@@ -1998,6 +2045,33 @@
 
                 color:#fff !important;
             }
+
+            #api-zero-indicator {
+            visibility: visible !important;
+            color: #cccccc;
+            background: #222222;
+            border: 1px solid #666666;
+           }
+
+            #api-zero-indicator.active {
+            color: #ffffff;
+            background: #ff0000;
+            border-color: #ff3333;
+            animation: api-warning-pulse 0.8s ease-in-out infinite;
+            }
+
+            @keyframes api-warning-pulse {
+            0%, 100% {
+            background: #8b0000;
+            box-shadow: 0 0 2px #ff3333;
+            }
+
+            50% {
+            background: #ff0000;
+            box-shadow: 0 0 12px 4px rgba(255, 0, 0, 0.8);
+            }
+           }
+           }
 
             @keyframes level-alert-pulse {
                 0%, 100% {
